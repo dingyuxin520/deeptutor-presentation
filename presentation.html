@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DeepTutor — Agent-Native 个性化学习助手</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #F5F0EB;
+    --bg2: #EDE8E3;
+    --card: #FFFFFF;
+    --border: #E8E0D8;
+    --text: #2D2926;
+    --muted: #6B6560;
+    --accent: #C9825A;
+    --accent-light: #F0E6DC;
+    --accent-dark: #A86642;
+    --code-bg: #F8F5F2;
+    --radius: 10px;
+  }
+
+  html, body { height: 100%; font-family: 'Inter', -apple-system, sans-serif; background: var(--bg); color: var(--text); overflow: hidden; }
+
+  /* ── Slide Container ── */
+  .deck { width: 100vw; height: 100vh; position: relative; }
+  .slide {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.35s ease;
+    overflow: hidden;
+  }
+  .slide.active { opacity: 1; pointer-events: all; }
+
+  /* ── Progress bar ── */
+  #progress-bar {
+    position: fixed; top: 0; left: 0; height: 3px;
+    background: var(--accent); transition: width 0.3s ease; z-index: 100;
+  }
+
+  /* ── Nav ── */
+  #nav {
+    position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 16px; z-index: 100;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 50px; padding: 10px 20px;
+    box-shadow: 0 2px 16px rgba(0,0,0,0.08);
+  }
+  #nav button {
+    background: none; border: none; cursor: pointer;
+    color: var(--muted); font-size: 18px; line-height: 1;
+    padding: 2px 6px; transition: color 0.2s;
+  }
+  #nav button:hover { color: var(--accent); }
+  #nav button:disabled { color: var(--border); cursor: default; }
+  #page-info { font-size: 13px; color: var(--muted); font-weight: 500; min-width: 52px; text-align: center; }
+
+  /* ── Slide header bar ── */
+  .slide-header {
+    display: flex; align-items: center; gap: 10px;
+    padding: 18px 48px; border-bottom: 1px solid var(--border);
+    background: var(--card); flex-shrink: 0;
+  }
+  .slide-header .logo-text { font-size: 15px; font-weight: 600; color: var(--accent); }
+  .slide-header .slide-title { font-size: 13px; color: var(--muted); margin-left: auto; }
+
+  /* ── Content area ── */
+  .content {
+    flex: 1; overflow-y: auto; padding: 32px 48px 80px;
+    display: flex; flex-direction: column; gap: 20px;
+  }
+  .content::-webkit-scrollbar { width: 4px; }
+  .content::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* ── Module split layout ── */
+  .module-split {
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    gap: 28px;
+    align-items: start;
+    flex: 1;
+  }
+  .module-left { display: flex; flex-direction: column; gap: 18px; }
+  .module-right { display: flex; flex-direction: column; gap: 12px; }
+
+  /* ── Typography ── */
+  .h1 { font-size: 42px; font-weight: 700; line-height: 1.15; color: var(--text); }
+  .h2 { font-size: 26px; font-weight: 600; line-height: 1.3; color: var(--text); }
+  .h3 { font-size: 17px; font-weight: 600; color: var(--text); }
+  .body { font-size: 14px; line-height: 1.7; color: var(--muted); }
+  .label { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+  .tag {
+    display: inline-block; font-size: 11px; font-weight: 500;
+    padding: 3px 10px; border-radius: 20px;
+    background: var(--accent-light); color: var(--accent-dark);
+  }
+
+  /* ── Card ── */
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 18px 22px;
+  }
+  .card-grid { display: grid; gap: 14px; }
+  .card-grid.col2 { grid-template-columns: 1fr 1fr; }
+
+  /* ── Screenshot image ── */
+  .screenshot {
+    border-radius: var(--radius); border: 1px solid var(--border);
+    overflow: hidden; box-shadow: 0 2px 12px rgba(0,0,0,0.06);
+  }
+  .screenshot img { width: 100%; display: block; }
+
+  /* ── Code block ── */
+  pre {
+    background: var(--code-bg); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px 18px;
+    font-family: 'JetBrains Mono', monospace; font-size: 12px;
+    line-height: 1.6; color: #4A3F38; overflow-x: auto;
+  }
+  code { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--accent-dark); }
+
+  /* ── Badge ── */
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 12px; border-radius: 6px;
+    background: var(--accent-light); color: var(--accent-dark);
+    font-size: 12px; font-weight: 500;
+  }
+
+  /* ── Feature list ── */
+  .feature-list { display: flex; flex-direction: column; gap: 10px; }
+  .feature-item { display: flex; gap: 10px; align-items: flex-start; }
+  .feature-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-top: 6px; flex-shrink: 0; }
+
+  /* ── Numbered step ── */
+  .step-row { display: flex; gap: 10px; align-items: flex-start; }
+  .step-num {
+    width: 22px; height: 22px; border-radius: 50%;
+    background: var(--accent-light); color: var(--accent-dark);
+    font-size: 11px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  /* ─────────────────────────────
+     SLIDE 1 — COVER
+  ───────────────────────────── */
+  #s1 { background: var(--bg); justify-content: center; }
+  #s1 .cover-inner {
+    display: flex; flex-direction: column; align-items: center;
+    text-align: center; gap: 20px; max-width: 680px; margin: 0 auto;
+    padding: 48px;
+  }
+  #s1 .logo-wrap {
+    width: 80px; height: 80px; border-radius: 20px;
+    overflow: hidden; border: 1px solid var(--border);
+    box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+  }
+  #s1 .logo-wrap img { width: 100%; }
+  #s1 .cover-title { font-size: 52px; font-weight: 700; line-height: 1.1; }
+  #s1 .cover-title span { color: var(--accent); }
+  #s1 .cover-sub { font-size: 18px; color: var(--muted); line-height: 1.6; max-width: 520px; }
+  #s1 .meta-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  #s1 .divider { width: 1px; height: 40px; background: var(--border); }
+  #s1 .meta-item { font-size: 13px; color: var(--muted); }
+  #s1 .meta-item strong { color: var(--text); }
+
+  /* ─────────────────────────────
+     SLIDE 2 — OVERALL INTRO
+  ───────────────────────────── */
+  #s2 .content { padding-bottom: 80px; }
+
+  /* ─────────────────────────────
+     SLIDE 8 — INSTALL
+  ───────────────────────────── */
+  .install-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .install-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .install-card-header { padding: 12px 18px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; }
+  .install-card-body { padding: 14px 18px; }
+
+  /* ── Lightbox ── */
+  #lightbox {
+    display: none; position: fixed; inset: 0; z-index: 999;
+    background: rgba(0,0,0,0.82);
+    align-items: center; justify-content: center;
+    cursor: zoom-out;
+  }
+  #lightbox.open { display: flex; }
+  #lightbox img {
+    max-width: 90vw; max-height: 90vh;
+    border-radius: 10px;
+    box-shadow: 0 8px 48px rgba(0,0,0,0.5);
+    cursor: default;
+  }
+  #lightbox-close {
+    position: fixed; top: 20px; right: 24px;
+    color: #fff; font-size: 28px; line-height: 1;
+    cursor: pointer; opacity: 0.7; user-select: none;
+  }
+  #lightbox-close:hover { opacity: 1; }
+  .screenshot img { cursor: zoom-in; }
+</style>
+</head>
+<body>
+
+<div id="progress-bar"></div>
+
+<!-- Lightbox overlay -->
+<div id="lightbox">
+  <span id="lightbox-close">✕</span>
+  <img id="lightbox-img" src="" alt="">
+</div>
+
+<div class="deck">
+
+<!-- ══════════════════════════════════════
+     SLIDE 1 — COVER
+══════════════════════════════════════ -->
+<section class="slide active" id="s1">
+  <div class="cover-inner">
+    <div class="logo-wrap">
+      <img src="assets/logo-ver2.png" alt="DeepTutor Logo">
+    </div>
+    <div>
+      <div class="label" style="margin-bottom:12px">HKU Data Intelligence Lab</div>
+      <div class="cover-title">Deep<span>Tutor</span></div>
+    </div>
+    <div class="cover-sub">Agent-Native 个性化学习助手 — 将任意知识库转化为全功能智能辅导系统</div>
+    <div class="meta-row">
+      <div class="meta-item"><strong>版本</strong> v1.2.1</div>
+      <div class="divider"></div>
+      <div class="meta-item"><strong>后端</strong> FastAPI (Python 3.11+)</div>
+      <div class="divider"></div>
+      <div class="meta-item"><strong>前端</strong> Next.js 16</div>
+      <div class="divider"></div>
+      <div class="meta-item"><strong>协议</strong> Apache 2.0</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px">
+      <span class="tag">6 种能力模式</span>
+      <span class="tag">RAG 知识图谱</span>
+      <span class="tag">TutorBot</span>
+      <span class="tag">多 LLM 支持</span>
+      <span class="tag">CLI 原生</span>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 2 — OVERALL INTRO
+══════════════════════════════════════ -->
+<section class="slide" id="s2">
+  <div class="slide-header">
+    <span class="logo-text">DeepTutor</span>
+    <span class="slide-title">系统总览</span>
+  </div>
+  <div class="content">
+    <div class="module-split">
+      <!-- LEFT: Mind Map SVG -->
+      <div class="module-left">
+        <div>
+          <div class="label">Mind Map</div>
+          <div class="h2" style="margin-top:6px">7 大核心模块</div>
+        </div>
+        <svg viewBox="0 0 520 440" width="100%" style="max-width:520px">
+          <!-- Central node -->
+          <rect x="180" y="185" width="160" height="56" rx="12" fill="#C9825A"/>
+          <text x="260" y="210" text-anchor="middle" fill="white" font-family="Inter,sans-serif" font-size="14" font-weight="700">DeepTutor</text>
+          <text x="260" y="229" text-anchor="middle" fill="rgba(255,255,255,0.85)" font-family="Inter,sans-serif" font-size="10">7 大核心模块</text>
+
+          <!-- Branch lines — user-facing (top) -->
+          <line x1="260" y1="185" x2="260" y2="105" stroke="#E8E0D8" stroke-width="1.5"/>
+          <line x1="200" y1="193" x2="85" y2="105" stroke="#E8E0D8" stroke-width="1.5"/>
+          <line x1="320" y1="193" x2="435" y2="105" stroke="#E8E0D8" stroke-width="1.5"/>
+          <line x1="180" y1="213" x2="160" y2="213" stroke="#E8E0D8" stroke-width="1.5"/>
+          <line x1="340" y1="213" x2="360" y2="213" stroke="#E8E0D8" stroke-width="1.5"/>
+
+          <!-- Branch lines — background (bottom) -->
+          <line x1="213" y1="241" x2="155" y2="358" stroke="#E8E0D8" stroke-width="1.5" stroke-dasharray="4,3"/>
+          <line x1="307" y1="241" x2="365" y2="358" stroke="#E8E0D8" stroke-width="1.5" stroke-dasharray="4,3"/>
+
+          <!-- ── USER-FACING (top) ── -->
+          <!-- Chat 工作区 (top-center) -->
+          <rect x="180" y="55" width="160" height="50" rx="9" fill="white" stroke="#E8E0D8" stroke-width="1.5"/>
+          <text x="260" y="77" text-anchor="middle" fill="#2D2926" font-family="Inter,sans-serif" font-size="12" font-weight="600">Chat 工作区</text>
+          <text x="260" y="94" text-anchor="middle" fill="#6B6560" font-family="Inter,sans-serif" font-size="10">6 种模式 · 统一上下文</text>
+
+          <!-- Co-Writer (top-left) -->
+          <rect x="10" y="55" width="150" height="50" rx="9" fill="white" stroke="#E8E0D8" stroke-width="1.5"/>
+          <text x="85" y="77" text-anchor="middle" fill="#2D2926" font-family="Inter,sans-serif" font-size="12" font-weight="600">Co-Writer</text>
+          <text x="85" y="94" text-anchor="middle" fill="#6B6560" font-family="Inter,sans-serif" font-size="10">多文档 · AI 协作写作</text>
+
+          <!-- Book Engine (top-right) -->
+          <rect x="360" y="55" width="150" height="50" rx="9" fill="white" stroke="#E8E0D8" stroke-width="1.5"/>
+          <text x="435" y="77" text-anchor="middle" fill="#2D2926" font-family="Inter,sans-serif" font-size="12" font-weight="600">Book Engine</text>
+          <text x="435" y="94" text-anchor="middle" fill="#6B6560" font-family="Inter,sans-serif" font-size="10">活书 · 14 种块类型</text>
+
+          <!-- Knowledge Hub (left) -->
+          <rect x="10" y="188" width="150" height="50" rx="9" fill="white" stroke="#E8E0D8" stroke-width="1.5"/>
+          <text x="85" y="210" text-anchor="middle" fill="#2D2926" font-family="Inter,sans-serif" font-size="12" font-weight="600">Knowledge Hub</text>
+          <text x="85" y="227" text-anchor="middle" fill="#6B6560" font-family="Inter,sans-serif" font-size="10">RAG 知识库 · 笔记 · 题库</text>
+
+          <!-- TutorBot (right) -->
+          <rect x="360" y="188" width="150" height="50" rx="9" fill="white" stroke="#E8E0D8" stroke-width="1.5"/>
+          <text x="435" y="210" text-anchor="middle" fill="#2D2926" font-family="Inter,sans-serif" font-size="12" font-weight="600">TutorBot</text>
+          <text x="435" y="227" text-anchor="middle" fill="#6B6560" font-family="Inter,sans-serif" font-size="10">自主导师 · 多通道</text>
+
+          <!-- ── Separator ── -->
+          <line x1="30" y1="322" x2="490" y2="322" stroke="#E8E0D8" stroke-width="1" stroke-dasharray="4,4"/>
+          <text x="260" y="337" text-anchor="middle" fill="#B0A89E" font-family="Inter,sans-serif" font-size="9" letter-spacing="0.06em">后台能力</text>
+
+          <!-- ── BACKGROUND (bottom) ── -->
+          <!-- 持久记忆 (bottom-left) -->
+          <rect x="75" y="355" width="150" height="50" rx="9" fill="#FAF7F4" stroke="#E8E0D8" stroke-width="1.5"/>
+          <text x="150" y="377" text-anchor="middle" fill="#2D2926" font-family="Inter,sans-serif" font-size="12" font-weight="600">持久记忆</text>
+          <text x="150" y="394" text-anchor="middle" fill="#6B6560" font-family="Inter,sans-serif" font-size="10">学习摘要 · 学习者画像</text>
+
+          <!-- CLI (bottom-right) -->
+          <rect x="295" y="355" width="150" height="50" rx="9" fill="#FAF7F4" stroke="#E8E0D8" stroke-width="1.5"/>
+          <text x="370" y="377" text-anchor="middle" fill="#2D2926" font-family="Inter,sans-serif" font-size="12" font-weight="600">CLI</text>
+          <text x="370" y="394" text-anchor="middle" fill="#6B6560" font-family="Inter,sans-serif" font-size="10">Agent 原生 · JSON 输出</text>
+        </svg>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <span class="tag">Python 3.11+</span>
+          <span class="tag">Next.js 16</span>
+          <span class="tag">FastAPI</span>
+          <span class="tag">LlamaIndex RAG</span>
+          <span class="tag">nanobot</span>
+        </div>
+      </div>
+
+      <!-- RIGHT: Architecture image -->
+      <div class="module-right">
+        <div>
+          <div class="label">Architecture</div>
+          <div class="h2" style="margin-top:6px">多层智能体原生架构</div>
+          <div class="body" style="margin-top:8px">三大入口（Web / CLI / SDK）共享同一套智能体运行时，RAG + 知识图谱 + 持久记忆统一管理。</div>
+        </div>
+        <div class="screenshot">
+          <img src="assets/figs/deeptutor-architecture.png" alt="DeepTutor 整体架构">
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 3 — CHAT
+══════════════════════════════════════ -->
+<section class="slide" id="s3">
+  <div class="slide-header">
+    <span class="logo-text">DeepTutor</span>
+    <span class="slide-title">Chat — 统一智能工作区</span>
+  </div>
+  <div class="content" style="gap:14px">
+
+    <!-- ① 全宽标题行，横跨两列 -->
+    <div style="display:flex;align-items:flex-end;gap:20px;padding-bottom:14px;border-bottom:1px solid var(--border)">
+      <div style="flex-shrink:0">
+        <div class="label">Chat Workspace</div>
+        <div class="h2" style="margin-top:4px">六种模式，同一条对话线</div>
+      </div>
+      <div class="body" style="font-size:13px;padding-bottom:3px">历史、知识库与引用跨模式保留，同一主题下随时切换，消息不丢。</div>
+    </div>
+
+    <!-- ② 主体分栏：左=模式卡片，右=截图堆叠 -->
+    <div class="module-split" style="flex:1;align-items:stretch">
+
+      <!-- LEFT: 2×3 mode mini-cards + tool note -->
+      <div class="module-left" style="gap:12px">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div class="card" style="padding:10px 14px;border-left:3px solid var(--accent)">
+            <div class="h3" style="font-size:12px">Chat</div>
+            <div class="body" style="font-size:11px;margin-top:3px">RAG · 联网 · 代码执行 · 推理</div>
+          </div>
+          <div class="card" style="padding:10px 14px;border-left:3px solid var(--accent)">
+            <div class="h3" style="font-size:12px">Deep Solve</div>
+            <div class="body" style="font-size:11px;margin-top:3px">多智能体双循环推理引用</div>
+          </div>
+          <div class="card" style="padding:10px 14px;border-left:3px solid var(--accent)">
+            <div class="h3" style="font-size:12px">Quiz Generation</div>
+            <div class="body" style="font-size:11px;margin-top:3px">基于知识库自动出题入库</div>
+          </div>
+          <div class="card" style="padding:10px 14px;border-left:3px solid var(--accent)">
+            <div class="h3" style="font-size:12px">Deep Research</div>
+            <div class="body" style="font-size:11px;margin-top:3px">主题拆解 → 并行调研报告</div>
+          </div>
+          <div class="card" style="padding:10px 14px;border-left:3px solid var(--accent)">
+            <div class="h3" style="font-size:12px">Math Animator</div>
+            <div class="body" style="font-size:11px;margin-top:3px">数学概念 → Manim 动画</div>
+          </div>
+          <div class="card" style="padding:10px 14px;border-left:3px solid var(--accent)">
+            <div class="h3" style="font-size:12px">Visualize</div>
+            <div class="body" style="font-size:11px;margin-top:3px">自然语言 → SVG / Chart.js</div>
+          </div>
+        </div>
+        <div class="card" style="background:var(--accent-light);border-color:var(--accent);padding:12px 16px">
+          <div class="body" style="font-size:13px;color:var(--accent-dark)">
+            <strong>工具与工作流解耦</strong> — 每种模式下可自选启用哪些工具，流程负责推理节奏，工具由你编排。
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: main screenshot + GIF row -->
+      <div class="module-right" style="gap:10px;display:flex;flex-direction:column">
+        <div class="screenshot" style="flex:1;min-height:0">
+          <img src="assets/figs/dt-chat.png" alt="Chat 工作区截图" style="width:100%;height:100%;object-fit:cover;object-position:top">
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;flex-shrink:0">
+          <div class="screenshot"><img src="chat1.gif" alt="Chat 演示 1"></div>
+          <div class="screenshot"><img src="chat2.gif" alt="Chat 演示 2"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 4 — CO-WRITER
+══════════════════════════════════════ -->
+<section class="slide" id="s4">
+  <div class="slide-header">
+    <span class="logo-text">DeepTutor</span>
+    <span class="slide-title">Co-Writer — 多文档 AI 协作写作</span>
+  </div>
+  <div class="content" style="gap:14px">
+
+    <!-- ① 全宽标题行 -->
+    <div style="display:flex;align-items:flex-end;gap:20px;padding-bottom:14px;border-bottom:1px solid var(--border)">
+      <div style="flex-shrink:0">
+        <div class="label">Co-Writer</div>
+        <div class="h2" style="margin-top:4px">AI 是你的一等写作协作者</div>
+      </div>
+      <div class="body" style="font-size:13px;padding-bottom:3px">Markdown 编辑器 + 知识库 + AI 三种改写模式，写作过程即学习过程，内容流入整个学习生态。</div>
+    </div>
+
+    <!-- ② 主体分栏 -->
+    <div class="module-split" style="flex:1;align-items:stretch">
+
+      <!-- LEFT: 功能卡片 -->
+      <div class="module-left" style="gap:12px">
+
+        <!-- AI 编辑三模式 -->
+        <div>
+          <div class="body" style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px">AI 编辑模式</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+            <div class="card" style="padding:10px 12px;text-align:center;border-top:3px solid var(--accent)">
+              <div class="h3" style="font-size:12px">Rewrite</div>
+              <div class="body" style="font-size:11px;margin-top:4px;color:var(--muted)">改写润色<br>调整语气风格</div>
+            </div>
+            <div class="card" style="padding:10px 12px;text-align:center;border-top:3px solid var(--accent)">
+              <div class="h3" style="font-size:12px">Shorten</div>
+              <div class="body" style="font-size:11px;margin-top:4px;color:var(--muted)">精简缩写<br>提取核心观点</div>
+            </div>
+            <div class="card" style="padding:10px 12px;text-align:center;border-top:3px solid var(--accent)">
+              <div class="h3" style="font-size:12px">Expand</div>
+              <div class="body" style="font-size:11px;margin-top:4px;color:var(--muted)">扩写补充<br>增加细节深度</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Markdown 编辑器特性 -->
+        <div>
+          <div class="body" style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px">编辑器能力</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <div class="card" style="padding:9px 12px;border-left:3px solid var(--border)">
+              <div class="h3" style="font-size:11px">GFM</div>
+              <div class="body" style="font-size:10px;margin-top:2px;color:var(--muted)">表格 · 任务列表 · 删除线</div>
+            </div>
+            <div class="card" style="padding:9px 12px;border-left:3px solid var(--border)">
+              <div class="h3" style="font-size:11px">KaTeX</div>
+              <div class="body" style="font-size:10px;margin-top:2px;color:var(--muted)">LaTeX 数学公式渲染</div>
+            </div>
+            <div class="card" style="padding:9px 12px;border-left:3px solid var(--border)">
+              <div class="h3" style="font-size:11px">Mermaid</div>
+              <div class="body" style="font-size:10px;margin-top:2px;color:var(--muted)">流程图 · 时序图 · 甘特图</div>
+            </div>
+            <div class="card" style="padding:9px 12px;border-left:3px solid var(--border)">
+              <div class="h3" style="font-size:11px">Sync Scroll</div>
+              <div class="body" style="font-size:10px;margin-top:2px;color:var(--muted)">编辑 / 预览同步滚动</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 知识库 + 引用 -->
+        <div class="card" style="background:var(--accent-light);border-color:var(--accent);padding:12px 16px">
+          <div class="body" style="font-size:13px;color:var(--accent-dark)">
+            <strong>知识库 × Auto Mark</strong> — AI 改写时可调用知识库检索相关段落，自动插入引用标注，确保内容有据可查。
+          </div>
+        </div>
+
+      </div>
+
+      <!-- RIGHT: 主截图 + 3张 GIF -->
+      <div class="module-right" style="gap:10px;display:flex;flex-direction:column">
+        <div class="screenshot" style="flex:1;min-height:0">
+          <img src="assets/figs/dt-cowriter.png" alt="Co-Writer 截图" style="width:100%;height:100%;object-fit:cover;object-position:top">
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;flex-shrink:0">
+          <div class="screenshot"><img src="co_wright1.gif" alt="Co-Writer 演示 1"></div>
+          <div class="screenshot"><img src="co_wright2.gif" alt="Co-Writer 演示 2"></div>
+          <div class="screenshot"><img src="co_wright3.gif" alt="Co-Writer 演示 3"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 5 — BOOK ENGINE
+══════════════════════════════════════ -->
+<section class="slide" id="s5">
+  <div class="slide-header">
+    <span class="logo-text">DeepTutor</span>
+    <span class="slide-title">Book Engine — 交互式「活书」</span>
+  </div>
+  <div class="content">
+    <div class="module-split">
+      <!-- LEFT -->
+      <div class="module-left">
+        <div>
+          <div class="label">Book Engine</div>
+          <div class="h2" style="margin-top:6px">将资料编译为结构化活书</div>
+          <div class="body" style="margin-top:8px">给一个主题，指向知识库，即可产出可阅读、可测验、可讨论的交互式书籍。</div>
+        </div>
+        <div class="card" style="padding:16px 20px">
+          <div class="h3" style="font-size:14px;margin-bottom:12px">多智能体编译流水线</div>
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <div class="step-row">
+              <div class="step-num">1</div>
+              <div class="body" style="font-size:13px"><strong>提案大纲</strong> — 生成章节结构，可拖拽调整</div>
+            </div>
+            <div class="step-row">
+              <div class="step-num">2</div>
+              <div class="body" style="font-size:13px"><strong>深度检索</strong> — 从知识库精准抓取来源</div>
+            </div>
+            <div class="step-row">
+              <div class="step-num">3</div>
+              <div class="body" style="font-size:13px"><strong>章节树合成</strong> — 并行页面规划</div>
+            </div>
+            <div class="step-row">
+              <div class="step-num">4</div>
+              <div class="body" style="font-size:13px"><strong>逐块编译</strong> — 实时进度时间线</div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="label" style="margin-bottom:8px">14 种块类型</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px">
+            <span class="tag">文本</span><span class="tag">提示框</span><span class="tag">测验</span>
+            <span class="tag">闪卡</span><span class="tag">代码</span><span class="tag">图表</span>
+            <span class="tag">深入解读</span><span class="tag">动画</span><span class="tag">交互演示</span>
+            <span class="tag">时间线</span><span class="tag">概念图</span><span class="tag">章节</span>
+            <span class="tag">用户笔记</span><span class="tag">占位符</span>
+          </div>
+        </div>
+      </div>
+      <!-- RIGHT -->
+      <div class="module-right">
+        <div class="screenshot">
+          <img src="assets/figs/dt-book-0.png" alt="书库">
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div class="screenshot"><img src="assets/figs/dt-book-1.png" alt="阅读器"></div>
+          <div class="screenshot"><img src="assets/figs/dt-book-2.png" alt="动画块"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 6 — KNOWLEDGE HUB
+══════════════════════════════════════ -->
+<section class="slide" id="s6">
+  <div class="slide-header">
+    <span class="logo-text">DeepTutor</span>
+    <span class="slide-title">Knowledge Hub — 学习基础设施</span>
+  </div>
+  <div class="content">
+    <div class="module-split">
+      <!-- LEFT -->
+      <div class="module-left">
+        <div>
+          <div class="label">Knowledge Hub</div>
+          <div class="h2" style="margin-top:6px">知识不只是存储</div>
+          <div class="body" style="margin-top:8px">知识库主动参与每次对话、每次研究与每条学习路径，是整个系统的信息底座。</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div class="card" style="padding:14px 18px">
+            <div class="step-row">
+              <div class="step-num">1</div>
+              <div>
+                <div class="h3" style="font-size:14px;margin-bottom:4px">知识库 Knowledge Bases</div>
+                <div class="body" style="font-size:12px">上传 PDF / TXT / Markdown → LlamaIndex 索引 → RAG 就绪，可增量追加文档。</div>
+              </div>
+            </div>
+          </div>
+          <div class="card" style="padding:14px 18px">
+            <div class="step-row">
+              <div class="step-num">2</div>
+              <div>
+                <div class="h3" style="font-size:14px;margin-bottom:4px">笔记本 Notebooks</div>
+                <div class="body" style="font-size:12px">跨会话整理洞见，Chat / Co-Writer / Book / Deep Research 均可存入，彩色分类。</div>
+              </div>
+            </div>
+          </div>
+          <div class="card" style="padding:14px 18px">
+            <div class="step-row">
+              <div class="step-num">3</div>
+              <div>
+                <div class="h3" style="font-size:14px;margin-bottom:4px">题库 Question Bank</div>
+                <div class="body" style="font-size:12px">浏览所有生成题目，可收藏，在聊天中 @-引用以回顾历史表现。</div>
+              </div>
+            </div>
+          </div>
+          <div class="card" style="padding:14px 18px">
+            <div class="step-row">
+              <div class="step-num">4</div>
+              <div>
+                <div class="h3" style="font-size:14px;margin-bottom:4px">技能 Skills</div>
+                <div class="body" style="font-size:12px">通过 SKILL.md 创建教学人设：苏格拉底导师、研究助手或任意自定义角色。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- RIGHT -->
+      <div class="module-right">
+        <div class="screenshot">
+          <img src="assets/figs/dt-knowledge.png" alt="知识管理截图">
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 7 — MEMORY
+══════════════════════════════════════ -->
+<section class="slide" id="s7">
+  <div class="slide-header">
+    <span class="logo-text">DeepTutor</span>
+    <span class="slide-title">持久记忆 — 随你成长</span>
+  </div>
+  <div class="content">
+    <div class="module-split">
+      <!-- LEFT -->
+      <div class="module-left">
+        <div>
+          <div class="label">Memory</div>
+          <div class="h2" style="margin-top:6px">AI 记住你的整个学习历程</div>
+          <div class="body" style="margin-top:8px">DeepTutor 在每次对话结束后自动更新记忆，下次打开即可从你上次的进度继续。</div>
+        </div>
+        <div class="card-grid col2">
+          <div class="card" style="padding:16px 18px">
+            <div class="label" style="margin-bottom:8px">Summary 摘要</div>
+            <div class="body" style="font-size:13px">学习进度流水账：学过什么、探索过哪些主题、理解如何演进。</div>
+          </div>
+          <div class="card" style="padding:16px 18px">
+            <div class="label" style="margin-bottom:8px">Profile 画像</div>
+            <div class="body" style="font-size:13px">学习者身份：偏好、水平、目标与沟通风格，随交互自动精炼。</div>
+          </div>
+        </div>
+        <div class="feature-list">
+          <div class="feature-item"><div class="feature-dot"></div><div class="body" style="font-size:13px">每次对话结束自动更新，无需手动整理</div></div>
+          <div class="feature-item"><div class="feature-dot"></div><div class="body" style="font-size:13px">所有模块（Chat / Research / Book）共享同一套记忆</div></div>
+          <div class="feature-item"><div class="feature-dot"></div><div class="body" style="font-size:13px">可手动编辑或重置，完全可控</div></div>
+          <div class="feature-item"><div class="feature-dot"></div><div class="body" style="font-size:13px">基于记忆个性化每一次 AI 回复的风格与深度</div></div>
+        </div>
+      </div>
+      <!-- RIGHT -->
+      <div class="module-right">
+        <div class="screenshot">
+          <img src="assets/figs/dt-memory.png" alt="记忆系统截图">
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 8 — TUTORBOT
+══════════════════════════════════════ -->
+<section class="slide" id="s8">
+  <div class="slide-header">
+    <span class="logo-text">DeepTutor</span>
+    <span class="slide-title">TutorBot — 持久自主 AI 导师</span>
+  </div>
+  <div class="content">
+    <div class="module-split">
+      <!-- LEFT -->
+      <div class="module-left">
+        <div>
+          <div class="label">TutorBot</div>
+          <div class="h2" style="margin-top:6px">真正主动的 AI 导师</div>
+          <div class="body" style="margin-top:8px">基于 nanobot 框架的自主代理，拥有独立人格，能主动联系你、布置任务、跟踪进度。</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div class="card" style="padding:14px 18px">
+            <div class="step-row">
+              <div class="step-num">1</div>
+              <div>
+                <div class="h3" style="font-size:14px;margin-bottom:4px">Soul 模板</div>
+                <div class="body" style="font-size:12px">定义 TutorBot 的人格、语气与教学理念，支持苏格拉底式、教练式等多种风格。</div>
+              </div>
+            </div>
+          </div>
+          <div class="card" style="padding:14px 18px">
+            <div class="step-row">
+              <div class="step-num">2</div>
+              <div>
+                <div class="h3" style="font-size:14px;margin-bottom:4px">主动心跳</div>
+                <div class="body" style="font-size:12px">定期学习提醒、计划任务、进度追踪，无需等待用户发起对话。</div>
+              </div>
+            </div>
+          </div>
+          <div class="card" style="padding:14px 18px">
+            <div class="step-row">
+              <div class="step-num">3</div>
+              <div>
+                <div class="h3" style="font-size:14px;margin-bottom:4px">完整工具集</div>
+                <div class="body" style="font-size:12px">RAG、代码执行、联网搜索、论文检索，与 Chat 模式同等能力。</div>
+              </div>
+            </div>
+          </div>
+          <div class="card" style="padding:14px 18px">
+            <div class="step-row">
+              <div class="step-num">4</div>
+              <div>
+                <div class="h3" style="font-size:14px;margin-bottom:4px">多通道接入</div>
+                <div class="body" style="font-size:12px">Telegram · Discord · 飞书 · 钉钉 · Email — 在你最常用的地方找到你。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- RIGHT -->
+      <div class="module-right">
+        <div class="screenshot">
+          <img src="assets/figs/tb.png" alt="TutorBot 截图">
+        </div>
+        <div class="screenshot">
+          <img src="assets/figs/tutorbot-architecture.png" alt="TutorBot 架构">
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 9 — INSTALL & USAGE
+══════════════════════════════════════ -->
+<section class="slide" id="s9">
+  <div class="slide-header">
+    <span class="logo-text">DeepTutor</span>
+    <span class="slide-title">安装与使用</span>
+  </div>
+  <div class="content">
+    <div>
+      <div class="label">Get Started</div>
+      <div class="h2" style="margin-top:6px">5 分钟内运行 DeepTutor</div>
+    </div>
+    <div class="install-grid">
+      <!-- Option A -->
+      <div class="install-card">
+        <div class="install-card-header">
+          <div class="step-num">A</div>
+          <div>
+            <div class="h3" style="font-size:14px">引导式安装（推荐）</div>
+            <div class="body" style="font-size:11px">交互脚本全自动完成配置</div>
+          </div>
+          <span class="badge" style="margin-left:auto;font-size:11px">推荐</span>
+        </div>
+        <div class="install-card-body">
+<pre>git clone https://github.com/HKUDS/DeepTutor.git
+cd DeepTutor
+conda create -n deeptutor python=3.11
+conda activate deeptutor
+python scripts/start_tour.py</pre>
+        </div>
+      </div>
+      <!-- Option B -->
+      <div class="install-card">
+        <div class="install-card-header">
+          <div class="step-num">B</div>
+          <div>
+            <div class="h3" style="font-size:14px">本地手动安装</div>
+            <div class="body" style="font-size:11px">完全自控，手动配置 .env</div>
+          </div>
+        </div>
+        <div class="install-card-body">
+<pre>pip install -e ".[server]"
+cd web && npm install && cd ..
+cp .env.example .env
+# 编辑 .env 填入 API Key
+python scripts/start_web.py</pre>
+        </div>
+      </div>
+      <!-- Option C -->
+      <div class="install-card">
+        <div class="install-card-header">
+          <div class="step-num">C</div>
+          <div>
+            <div class="h3" style="font-size:14px">Docker 部署</div>
+            <div class="body" style="font-size:11px">无需本地 Python / Node.js</div>
+          </div>
+        </div>
+        <div class="install-card-body">
+<pre>cp .env.example .env
+# 编辑 .env
+docker compose -f docker-compose.ghcr.yml up -d
+# 打开 http://localhost:3782</pre>
+        </div>
+      </div>
+      <!-- Option D -->
+      <div class="install-card">
+        <div class="install-card-header">
+          <div class="step-num">D</div>
+          <div>
+            <div class="h3" style="font-size:14px">仅 CLI</div>
+            <div class="body" style="font-size:11px">无 Web 前端，纯终端操作</div>
+          </div>
+        </div>
+        <div class="install-card-body">
+<pre>pip install -e ".[cli]"
+deeptutor chat
+deeptutor run deep_solve "Prove √2 is irrational"
+deeptutor kb create my-kb --doc book.pdf</pre>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="background:var(--accent-light);border-color:var(--accent);padding:12px 18px">
+      <div class="body" style="font-size:13px;color:var(--accent-dark)">
+        <strong>所需：</strong> Python 3.11+ · Node.js 18+ · 至少一个 LLM 提供商 API Key（OpenAI / DeepSeek / Anthropic / Ollama 等 25+ 种） &nbsp;|&nbsp; 访问地址：<code>http://localhost:3782</code>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════
+     SLIDE 10 — PRINCIPLES & ARCHITECTURE
+══════════════════════════════════════ -->
+<section class="slide" id="s10">
+  <div class="slide-header">
+    <span class="logo-text">DeepTutor</span>
+    <span class="slide-title">核心原理 — 推理架构详解</span>
+  </div>
+  <div class="content">
+    <div class="module-split">
+      <!-- LEFT: Dual-Loop SVG -->
+      <div class="module-left">
+        <div>
+          <div class="label">Principles</div>
+          <div class="h2" style="margin-top:6px">双循环推理 & DR-in-KG</div>
+        </div>
+        <!-- Deep Solve Dual Loop -->
+        <div class="card" style="padding:16px 18px">
+          <div class="h3" style="font-size:14px;margin-bottom:4px">Deep Solve — 双循环推理</div>
+          <div class="body" style="font-size:11px;margin-bottom:12px">Analysis Loop + Solve Loop，带精准引用的分步求解</div>
+          <svg viewBox="0 0 380 240" width="100%">
+            <!-- Analysis Loop box -->
+            <rect x="8" y="8" width="156" height="224" rx="9" fill="#F5F0EB" stroke="#E8E0D8" stroke-width="1.5"/>
+            <text x="86" y="26" text-anchor="middle" fill="#C9825A" font-family="Inter,sans-serif" font-size="10" font-weight="700">ANALYSIS LOOP</text>
+            <rect x="20" y="36" width="132" height="36" rx="7" fill="white" stroke="#E8E0D8" stroke-width="1.2"/>
+            <text x="86" y="52" text-anchor="middle" fill="#2D2926" font-family="Inter,sans-serif" font-size="10" font-weight="600">InvestigateAgent</text>
+            <text x="86" y="65" text-anchor="middle" fill="#6B6560" font-family="Inter,sans-serif" font-size="9">RAG · Web · Papers</text>
+            <line x1="86" y1="72" x2="86" y2="88" stroke="#C9825A" stroke-width="1.2" stroke-dasharray="3,2"/>
+            <polygon points="83,85 86,91 89,85" fill="#C9825A"/>
+            <rect x="20" y="92" width="132" height="36" rx="7" fill="white" stroke="#E8E0D8" stroke-width="1.2"/>
+            <text x="86" y="108" text-anchor="middle" fill="#2D2926" font-family="Inter,sans-serif" font-size="10" font-weight="600">NoteAgent</text>
+            <text x="86" y="121" text-anchor="middle" fill="#6B6560" font-family="Inter,sans-serif" font-size="9">知识压缩 · 摘要</text>
+            <path d="M152,110 Q168,110 168,66 Q168,42 152,48" fill="none" stroke="#C9825A" stroke-width="1.2" stroke-dasharray="3,2"/>
+            <polygon points="148,50 152,44 156,50" fill="#C9825A"/>
+            <text x="170" y="76" fill="#C9825A" font-family="Inter,sans-serif" font-size="8">循环</text>
+            <line x1="152" y1="128" x2="212" y2="128" stroke="#C9825A" stroke-width="1.4"/>
+            <polygon points="208,124 216,128 208,132" fill="#C9825A"/>
+
+            <!-- Solve Loop box -->
+            <rect x="216" y="8" width="156" height="224" rx="9" fill="#F5F0EB" stroke="#E8E0D8" stroke-width="1.5"/>
+            <text x="294" y="26" text-anchor="middle" fill="#C9825A" font-family="Inter,sans-serif" font-size="10" font-weight="700">SOLVE LOOP</text>
+            <rect x="228" y="36" width="132" height="30" rx="7" fill="white" stroke="#E8E0D8" stroke-width="1.2"/>
+            <text x="294" y="55" text-anchor="middle" fill="#2D2926" font-family="Inter,sans-serif" font-size="10" font-weight="600">PlanAgent</text>
+            <line x1="294" y1="66" x2="294" y2="78" stroke="#C9825A" stroke-width="1.2" stroke-dasharray="3,2"/>
+            <polygon points="291,75 294,81 297,75" fill="#C9825A"/>
+            <rect x="228" y="82" width="132" height="30" rx="7" fill="white" stroke="#E8E0D8" stroke-width="1.2"/>
+            <text x="294" y="101" text-anchor="middle" fill="#2D2926" font-family="Inter,sans-serif" font-size="10" font-weight="600">ManagerAgent</text>
+            <line x1="294" y1="112" x2="294" y2="124" stroke="#C9825A" stroke-width="1.2" stroke-dasharray="3,2"/>
+            <polygon points="291,121 294,127 297,121" fill="#C9825A"/>
+            <rect x="228" y="128" width="132" height="30" rx="7" fill="white" stroke="#E8E0D8" stroke-width="1.2"/>
+            <text x="294" y="147" text-anchor="middle" fill="#2D2926" font-family="Inter,sans-serif" font-size="10" font-weight="600">SolveAgent</text>
+            <line x1="294" y1="158" x2="294" y2="170" stroke="#C9825A" stroke-width="1.2" stroke-dasharray="3,2"/>
+            <polygon points="291,167 294,173 297,167" fill="#C9825A"/>
+            <rect x="228" y="174" width="132" height="30" rx="7" fill="white" stroke="#E8E0D8" stroke-width="1.2"/>
+            <text x="294" y="193" text-anchor="middle" fill="#2D2926" font-family="Inter,sans-serif" font-size="10" font-weight="600">CheckAgent</text>
+            <line x1="294" y1="204" x2="294" y2="214" stroke="#C9825A" stroke-width="1.2" stroke-dasharray="3,2"/>
+            <polygon points="291,211 294,217 297,211" fill="#C9825A"/>
+            <rect x="248" y="218" width="92" height="10" rx="4" fill="#C9825A" opacity="0.85"/>
+            <text x="294" y="226" text-anchor="middle" fill="white" font-family="Inter,sans-serif" font-size="8" font-weight="700">带引用的答案</text>
+          </svg>
+        </div>
+
+        <!-- DR-in-KG brief -->
+        <div class="card" style="padding:14px 18px">
+          <div class="h3" style="font-size:14px;margin-bottom:8px">Deep Research — DR-in-KG</div>
+          <div class="feature-list">
+            <div class="feature-item"><div class="feature-dot"></div><div class="body" style="font-size:12px"><strong>① Planning</strong> — RephraseAgent 优化主题，DecomposeAgent 分解子主题</div></div>
+            <div class="feature-item"><div class="feature-dot"></div><div class="body" style="font-size:12px"><strong>② Researching</strong> — 动态 Topic Queue，并行 ResearchAgent + NoteAgent，RAG/Web/Papers</div></div>
+            <div class="feature-item"><div class="feature-dot"></div><div class="body" style="font-size:12px"><strong>③ Reporting</strong> — 去重 → 三级大纲生成 → 带引用报告撰写</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: Architecture images -->
+      <div class="module-right">
+        <div class="label" style="margin-bottom:8px">系统架构图</div>
+        <div class="card" style="padding:12px">
+          <div class="label" style="font-size:10px;margin-bottom:6px">整体架构</div>
+          <div class="screenshot"><img src="assets/figs/deeptutor-architecture.png" alt="DeepTutor 整体架构"></div>
+        </div>
+        <div class="card" style="padding:12px">
+          <div class="label" style="font-size:10px;margin-bottom:6px">CLI 架构</div>
+          <div class="screenshot"><img src="assets/figs/cli-architecture.png" alt="CLI 架构"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</div><!-- end deck -->
+
+<!-- ══════════════════════════════════════
+     Navigation
+══════════════════════════════════════ -->
+<div id="nav">
+  <button id="btn-prev" disabled>&#8592;</button>
+  <span id="page-info">1 / 10</span>
+  <button id="btn-next">&#8594;</button>
+</div>
+
+<script>
+const slides = document.querySelectorAll('.slide');
+const total = slides.length;
+let cur = 0;
+
+function show(n) {
+  slides[cur].classList.remove('active');
+  cur = Math.max(0, Math.min(n, total - 1));
+  slides[cur].classList.add('active');
+  document.getElementById('page-info').textContent = (cur+1) + ' / ' + total;
+  document.getElementById('btn-prev').disabled = cur === 0;
+  document.getElementById('btn-next').disabled = cur === total - 1;
+  document.getElementById('progress-bar').style.width = ((cur+1)/total*100) + '%';
+}
+
+document.getElementById('btn-prev').addEventListener('click', () => show(cur-1));
+document.getElementById('btn-next').addEventListener('click', () => show(cur+1));
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') show(cur+1);
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   show(cur-1);
+});
+
+// Touch swipe
+let tx = 0;
+document.addEventListener('touchstart', e => { tx = e.touches[0].clientX; });
+document.addEventListener('touchend',   e => {
+  const dx = e.changedTouches[0].clientX - tx;
+  if (Math.abs(dx) > 40) show(dx < 0 ? cur+1 : cur-1);
+});
+
+show(0);
+
+// Lightbox
+const lb = document.getElementById('lightbox');
+const lbImg = document.getElementById('lightbox-img');
+document.querySelectorAll('.screenshot img').forEach(img => {
+  img.addEventListener('click', e => {
+    e.stopPropagation();
+    lbImg.src = img.src;
+    lbImg.alt = img.alt;
+    lb.classList.add('open');
+  });
+});
+lb.addEventListener('click', () => lb.classList.remove('open'));
+lbImg.addEventListener('click', e => e.stopPropagation());
+document.getElementById('lightbox-close').addEventListener('click', () => lb.classList.remove('open'));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') lb.classList.remove('open'); });
+</script>
+</body>
+</html>
